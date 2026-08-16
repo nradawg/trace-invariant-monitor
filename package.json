@@ -1,0 +1,33 @@
+{
+  "name": "trace-invariant-monitor",
+  "version": "0.1.0",
+  "description": "Past-time temporal invariants over partially ordered agent traces: vector clock happens-before, three-valued verdicts, no unsound linearization by timestamp.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": { "build": "tsc", "prepack": "npm run build", "test": "vitest run" },
+  "keywords": [
+    "temporal-logic",
+    "runtime-verification",
+    "vector-clock",
+    "happens-before",
+    "partial-order",
+    "agents",
+    "monitoring"
+  ],
+  "author": "Nick Raddon",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nradawg/trace-invariant-monitor.git"
+  },
+  "engines": { "node": ">=18" },
+  "devDependencies": { "typescript": "^5.5.0", "vitest": "^2.0.0" }
+}
