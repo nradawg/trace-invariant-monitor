@@ -25,6 +25,73 @@ report.perEvent;   // [ { event: 'p1', agent: 'planner', verdict: 'true',    con
 
 The approval and the tool call are concurrent: neither clock knows about the other. The approval might have landed before the call, in which case the guard held, or after, in which case the worker acted unapproved. Nothing in the trace says which, and the `concurrent` list on an unknown verdict names the events responsible for the doubt.
 
+## Starting from a transcript instead of clocks
+
+No agent harness writes vector clocks. What it writes is a list of messages, and `traceFromMessages` builds the trace from that. It takes the Anthropic Messages shape (`tool_use` and `tool_result` blocks) and the OpenAI Chat Completions shape (`tool_calls` and `role: 'tool'`), mixed freely.
+
+```ts
+import { monitor, traceFromMessages, implies, atom, once } from 'trace-invariant-monitor';
+
+const transcript = [
+  { role: 'user', content: 'Clean up the workspace.' },
+  { role: 'assistant', content: [
+    { type: 'tool_use', id: 'toolu_1', name: 'backup',      input: { path: '/data' } },
+    { type: 'tool_use', id: 'toolu_2', name: 'delete_file', input: { path: '/data' } },
+  ] },
+  { role: 'user', content: [
+    { type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' },
+    { type: 'tool_result', tool_use_id: 'toolu_2', content: 'ok' },
+  ] },
+];
+
+const report = monitor(
+  traceFromMessages(transcript),
+  implies(atom('tool:delete_file'), once(atom('result:backup'))),
+);
+
+report.verdict;    // 'unknown'
+report.ambiguous;  // ['toolu_2']
+```
+
+Most of a transcript is a real order, because a model cannot answer a message it has not seen. The part that is not is one assistant turn issuing several tool calls. Those reach the harness as a batch, and the position of a block in the array says nothing about which call finished first. A checker that walks the message list sees the backup above the delete and passes this transcript. Swap the two blocks and it fails the same run. Here both orders give `'unknown'`, and the same two calls made in separate turns give `'true'`.
+
+Each message, tool call and tool result becomes one event. A call is after the message that issued it, a result is after its call, and a message is after everything before it. The propositions set for you are `message` and `role:<role>`, `tool_call` and `tool:<name>`, `tool_result` and `result:<name>`, and `tool_error` on a result flagged as an error.
+
+Three options:
+
+- **`props`** is called with every event and returns extra propositions, which is how an invariant gets to talk about arguments: `(e) => e.kind === 'tool_call' ? { over_limit: e.input.amount > 50 } : undefined`.
+- **`propositions`** declares names your formulas use that one transcript may never exhibit. Without it, an invariant about `tool:delete_file` is refused on a run that never called the tool, because that is indistinguishable from a misspelling. With it, the invariant holds vacuously, which is what you want when the same check runs over a whole eval set.
+- **`parallelToolCalls: 'sequential'`** asserts that your harness runs each call in a batch to completion before starting the next, in block order. The verdict above then becomes `'true'`, or `'false'` with the blocks swapped. Only say it if it is true of the code that ran the tools.
+
+A tool result whose call is not in the transcript is refused, for the same reason a gap in an agent's sequence is: the transcript was trimmed, and the trimmed part is the past the formula is about.
+
+`traceFromCausalGraph` is the layer underneath, for when causality comes from structure rather than from messages: span parent and link ids, graph supersteps, a fan out and a join. Give it events with `after: [ids]` and it derives clocks whose happens-before relation is exactly the transitive closure of those edges. Two events share an agent only when one is known to precede the other, so the second of two concurrent events asking for the agent `tool:search` comes back as `tool:search#2`.
+
+## From a file, in CI
+
+```bash
+npm run build
+node bin/cli.mjs examples/parallel-tool-calls.json \
+  'implies(tool:delete_file, once(result:backup))' \
+  'historically(not(tool_error))'
+echo $?   # 2
+```
+
+Installed as a dependency, the same script is on the path as `trace-invariant-monitor`. The first argument is a JSON file, or `-` for stdin, holding a transcript, a causal graph, or a trace with clocks. Every argument after it is an invariant. The reports are printed as JSON, and the exit code keeps the third verdict instead of folding it into pass or fail:
+
+| exit | meaning |
+| --- | --- |
+| 0 | every invariant is `'true'` |
+| 1 | at least one is `'false'` |
+| 2 | none is `'false'` and at least one is `'unknown'` |
+| 3 | the input or an invariant was refused |
+
+Whether 2 fails the build is your decision, and it should be a decision. `--sequential` is the `parallelToolCalls: 'sequential'` assertion from above.
+
+Invariants are written in the notation the reports print, which `parseFormula` reads: `name(argument, ...)` with the operators `not`, `prev`, `once`, `historically`, `and`, `or`, `implies` and `since`. A proposition is a bare name, or a double quoted string when it contains spaces, commas or parentheses. Anything `formatFormula` writes, `parseFormula` reads back.
+
+The same thing as a function is `check(input, invariants)`, which returns `{ verdict, reports, exitCode }`. For a transcript it declares every proposition the invariants name, so an invariant about a tool that was not called holds vacuously.
+
 ## Sorting by timestamp is four lines and unsound
 
 The obvious monitor sorts the events by their recorded time and runs the textbook past time recurrence down the list. It is fast, it is simple, and it is wrong in both directions at once.
@@ -133,6 +200,8 @@ Every message says what is wrong, why it matters, and what to do about it.
 
 **The relation is a dense matrix and two operators are cubic.** Happens-before is materialised as an n by n byte matrix, and `since` and the predecessor candidate computation are O(n^3) in the worst case. This is built for traces of hundreds of events, not millions. It is still polynomial where enumeration is factorial.
 
+**The transcript adapter knows one kind of concurrency.** It treats the tool calls of one assistant turn as unordered and everything else as ordered by the message list. Subagents with their own transcripts, and tool calls still streaming when the next message was written, are not something a single message list records. Build those with `traceFromCausalGraph`.
+
 **Past time only.** There is no `eventually` and no `until`. A future operator cannot be given a verdict from a finite prefix, and offering one would invite reading "not yet violated" as "will never be violated".
 
 **Verdicts are per event, and the report aggregate is a Kleene conjunction over all of them.** For an invariant of the form `historically(...)` the last event usually subsumes the rest, but the aggregate does not assume that.
@@ -141,7 +210,7 @@ Every message says what is wrong, why it matters, and what to do about it.
 
 ```bash
 npm install
-npm test   # 86 tests: clock algebra, trace refusals, three valued semantics, nested Since, agreement with exhaustive enumeration
+npm test   # 106 tests: clock algebra, trace refusals, three valued semantics, nested Since, agreement with exhaustive enumeration, transcript and causal graph adapters, formula parsing
 ```
 
 ## License

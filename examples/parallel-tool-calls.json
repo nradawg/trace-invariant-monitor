@@ -1,0 +1,19 @@
+[
+  { "role": "user", "content": "Clean up the workspace." },
+  {
+    "role": "assistant",
+    "content": [
+      { "type": "text", "text": "Backing up, then deleting." },
+      { "type": "tool_use", "id": "toolu_1", "name": "backup", "input": { "path": "/data" } },
+      { "type": "tool_use", "id": "toolu_2", "name": "delete_file", "input": { "path": "/data" } }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      { "type": "tool_result", "tool_use_id": "toolu_1", "content": "ok" },
+      { "type": "tool_result", "tool_use_id": "toolu_2", "content": "ok" }
+    ]
+  },
+  { "role": "assistant", "content": "Done." }
+]
