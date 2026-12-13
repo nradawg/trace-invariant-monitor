@@ -11,7 +11,8 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "bin": { "trace-invariant-monitor": "./bin/cli.mjs" },
+  "files": ["dist", "bin", "README.md", "LICENSE"],
   "scripts": { "build": "tsc", "prepack": "npm run build", "test": "vitest run" },
   "keywords": [
     "temporal-logic",

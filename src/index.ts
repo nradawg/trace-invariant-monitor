@@ -64,3 +64,16 @@ export {
   type EnumerationOptions,
   type EnumerationResult,
 } from './enumerate.js';
+
+export {
+  traceFromCausalGraph,
+  traceFromMessages,
+  type CausalEvent,
+  type CausalGraphInput,
+  type TranscriptEvent,
+  type TranscriptOptions,
+} from './adapt.js';
+
+export { parseFormula } from './parse.js';
+
+export { check, type CheckOptions, type CheckResult } from './check.js';
